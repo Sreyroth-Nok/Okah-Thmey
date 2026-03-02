@@ -20,14 +20,23 @@ class DiscoveryScreen extends StatefulWidget {
 
 class _DiscoveryScreenState extends State<DiscoveryScreen> {
   List<Job> _jobs = [];
+  List<Job> _searchResults = [];
   List<Category> _categories = [];
-  int? _selectedCategoryId; // null = All Jobs
+  String? _selectedCategoryId; // null = All Jobs
   bool _isLoading = true;
+  bool _isSearching = false;
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadJobs();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   void _loadJobs() async {
@@ -42,7 +51,41 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     }
   }
 
+  void _performSearch(String query) async {
+    if (query.trim().isEmpty) {
+      setState(() {
+        _searchResults = [];
+        _isSearching = false;
+      });
+      return;
+    }
+    
+    setState(() => _isSearching = true);
+    
+    final results = await FirebaseJobService.searchJobs(query);
+    
+    if (mounted) {
+      setState(() {
+        _searchResults = results;
+        _isSearching = false;
+      });
+    }
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {
+      _searchResults = [];
+      _isSearching = false;
+    });
+  }
+
   List<Job> get _filteredJobs {
+    // If there's a search query, return search results
+    if (_searchController.text.trim().isNotEmpty) {
+      return _searchResults;
+    }
+    // Otherwise filter by category
     if (_selectedCategoryId == null) return _jobs;
     return _jobs.where((job) => job.categoryId == _selectedCategoryId).toList();
   }
@@ -110,12 +153,20 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                             ],
                           ),
                           child: TextField(
+                            controller: _searchController,
+                            onChanged: _performSearch,
                             decoration: InputDecoration(
                               hintText: TranslationService.translate('searchHint'),
                               prefixIcon: const Padding(
                                 padding: EdgeInsets.only(left: 8.0),
                                 child: Icon(Icons.search_rounded, color: AppTheme.neutralGray, size: 28),
                               ),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear_rounded, color: AppTheme.neutralGray),
+                                    onPressed: _clearSearch,
+                                  )
+                                : null,
                               filled: true,
                               fillColor: Colors.white,
                               border: OutlineInputBorder(
@@ -190,7 +241,38 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
                   ),
                   const SizedBox(height: 16),
                   // Job Cards
-                  ..._filteredJobs.map((job) => _buildJobCard(job: job)),
+                  if (_isSearching)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(20.0),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (_filteredJobs.isEmpty)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(40.0),
+                        child: Column(
+                          children: [
+                            Icon(Icons.search_off_rounded, size: 64, color: AppTheme.neutralLightGray),
+                            const SizedBox(height: 16),
+                            Text(
+                              _searchController.text.isNotEmpty 
+                                ? 'No jobs found for "${_searchController.text}"'
+                                : 'No jobs available',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                color: AppTheme.neutralGray,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    ..._filteredJobs.map((job) => _buildJobCard(job: job)),
                 ],
               ),
             ),
@@ -198,7 +280,7 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
     );
   }
 
-  Widget _buildChip(String label, bool isSelected, int? categoryId) {
+  Widget _buildChip(String label, bool isSelected, String? categoryId) {
     return Container(
       margin: const EdgeInsets.only(right: 12),
       child: FilterChip(
@@ -233,8 +315,15 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
 
   Widget _buildJobCard({required Job job, bool isApplied = false}) {
     final title = job.title;
-    final salary = '\$${(job.salary/1000).toStringAsFixed(0)}k - \$${(job.salary/1000 + 30).toStringAsFixed(0)}k';
-    final logoColor = job.categoryId == 1 ? Colors.blue : job.categoryId == 2 ? Colors.orange : Colors.purple;
+    
+    // Format salary range - FIX: properly escape dollar sign
+    String salary;
+    if (job.salaryMin != null && job.salaryMax != null && job.salaryMin! > 0 && job.salaryMax! > 0) {
+      salary = '\$${(job.salaryMin! / 1000).toStringAsFixed(0)}k - \$${(job.salaryMax! / 1000).toStringAsFixed(0)}k';
+    } else {
+      salary = 'Negotiable';
+    }
+    final logoColor = job.categoryId == '1' ? Colors.blue : job.categoryId == '2' ? Colors.orange : Colors.purple;
 
     return GestureDetector(
       onTap: () {
@@ -306,28 +395,43 @@ class _DiscoveryScreenState extends State<DiscoveryScreen> {
             const SizedBox(height: 24),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Salary', style: TextStyle(color: AppTheme.neutralGray, fontSize: 11, fontWeight: FontWeight.w600)),
-                    Text(salary, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.neutralDark)),
-                  ],
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => JobDetailScreen(job: job)),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isApplied ? AppTheme.borderSubtle : AppTheme.primaryBlue,
-                    foregroundColor: isApplied ? AppTheme.neutralGray : Colors.white,
-                    minimumSize: const Size(110, 48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                Flexible(
+                  flex: 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Salary', style: TextStyle(color: AppTheme.neutralGray, fontSize: 11, fontWeight: FontWeight.w600)),
+                      Text(salary, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.neutralDark)),
+                    ],
                   ),
-                  child: Text(isApplied ? TranslationService.translate('appliedOn') : TranslationService.translate('applyNow'), style: const TextStyle(fontSize: 14)),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 100,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => JobDetailScreen(job: job)),
+                      );
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isApplied ? AppTheme.borderSubtle : AppTheme.primaryBlue,
+                      foregroundColor: isApplied ? AppTheme.neutralGray : Colors.white,
+                      minimumSize: const Size(100, 40),
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: Text(
+                      isApplied ? TranslationService.translate('appliedOn') : TranslationService.translate('applyNow'), 
+                      style: const TextStyle(fontSize: 11),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
+                  ),
                 ),
               ],
             ),

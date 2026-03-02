@@ -17,7 +17,7 @@ class SavedJobsScreen extends StatefulWidget {
 class _SavedJobsScreenState extends State<SavedJobsScreen> {
   int _activeTabIndex = 0;
   List<Job> _savedJobs = [];
-  Map<int, String> _companyNames = {};
+  Map<String, String> _companyNames = {};
   bool _isLoading = true;
 
   @override
@@ -30,17 +30,21 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
     setState(() => _isLoading = true);
     try {
       final userId = FirebaseAuthService.currentUser?.uid ?? '';
+      if (userId.isEmpty) {
+        setState(() => _isLoading = false);
+        return;
+      }
+      
       final savedJobRefs = await FirebaseSavedJobService.getSavedJobs(userId);
       List<Job> loadedJobs = [];
-      Map<int, String> companies = {};
+      Map<String, String> companies = {};
 
       for (var ref in savedJobRefs) {
         final job = await FirebaseJobService.getJobById(ref.jobId);
         if (job != null) {
           loadedJobs.add(job);
-          if (!companies.containsKey(job.companyId)) {
-            final company = await FirebaseJobService.getCompanyById(job.companyId.toString());
-            companies[job.companyId] = company?.name ?? 'Unknown Company';
+          if (job.companyName != null && !companies.containsKey(job.companyId)) {
+            companies[job.companyId] = job.companyName!;
           }
         }
       }
@@ -60,12 +64,13 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
     }
   }
 
-  Future<void> _deleteJob(int jobId) async {
+  Future<void> _deleteJob(Job job) async {
     final userId = FirebaseAuthService.currentUser?.uid ?? '';
-    final success = await FirebaseSavedJobService.unsaveJob(jobId.toString(), userId);
+    final jobIdToDelete = job.id;
+    final success = await FirebaseSavedJobService.unsaveJob(jobIdToDelete, userId);
     if (success && mounted) {
       setState(() {
-        _savedJobs.removeWhere((j) => j.id == jobId);
+        _savedJobs.removeWhere((j) => j.id == job.id);
       });
       AlertService.showSuccess(context, 'Job removed from saved');
     }
@@ -83,8 +88,6 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
       ),
       body: Column(
         children: [
-          // Tabs
-          // Tabs
           Container(
             padding: const EdgeInsets.symmetric(vertical: 20),
             color: Colors.transparent,
@@ -93,7 +96,7 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Row(
                 children: [
-                  _buildTab('All Saved (12)', 0),
+                  _buildTab('All Saved (${_savedJobs.length})', 0),
                   _buildTab('Closing Soon', 1),
                   _buildTab('Remote Only', 2),
                 ],
@@ -101,7 +104,6 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          // Job List
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -123,11 +125,11 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
                           final job = _savedJobs[index];
                           return _buildSavedJobCard(
                             title: job.title,
-                            company: _companyNames[job.companyId] ?? 'Loading...',
+                            company: job.companyName ?? _companyNames[job.companyId] ?? 'Loading...',
                             location: job.location,
-                            salary: '\$${(job.salary / 1000).toStringAsFixed(0)}k',
-                            logoColor: Colors.primaries[job.id % Colors.primaries.length],
-                            onDelete: () => _deleteJob(job.id),
+                            salary: job.salaryRange,
+                            logoColor: Colors.primaries[job.id.hashCode % Colors.primaries.length],
+                            onDelete: () => _deleteJob(job),
                             onTap: () {
                               Navigator.push(
                                 context,

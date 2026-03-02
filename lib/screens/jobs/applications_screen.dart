@@ -35,7 +35,7 @@ class _ApplicationsScreenState extends State<ApplicationsScreen> {
       // Create a map of jobId to Job
       final jobsMap = <String, Job>{};
       for (var job in allJobs) {
-        jobsMap[job.id.toString()] = job;
+        jobsMap[job.id] = job;
       }
 
       if (mounted) {
@@ -185,7 +185,12 @@ class _ApplicationsScreenState extends State<ApplicationsScreen> {
                     children: [
                       _buildTag(Icons.location_on_rounded, job.location),
                       const SizedBox(width: 8),
-                      _buildTag(Icons.monetization_on_rounded, '\$${job.salary.toInt()}'),
+                      _buildTag(
+                        Icons.monetization_on_rounded, 
+                        job.salaryMin != null && job.salaryMax != null && job.salaryMin! > 0 && job.salaryMax! > 0
+                          ? '\${job.salaryMin!.toInt()} - \${job.salaryMax!.toInt()}'
+                          : 'Negotiable'
+                      ),
                     ],
                   ),
                   Container(

@@ -5,7 +5,6 @@ import 'package:okah_thmey/models/job_model.dart';
 import 'package:okah_thmey/services/firebase_job_service.dart';
 import 'package:okah_thmey/services/firebase_saved_job_service.dart';
 import 'package:okah_thmey/services/firebase_auth_service.dart';
-import 'package:okah_thmey/services/auth_service.dart';
 import 'package:okah_thmey/screens/auth/guest_prompt_screen.dart';
 
 class JobDetailScreen extends StatefulWidget {
@@ -25,22 +24,33 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     super.initState();
     // Default demo job if none provided
     _job = widget.job ?? Job(
-      id: 0,
-      companyId: 0,
+      id: 'demo-job',
       title: 'Senior Product Designer',
       description: 'We are looking for a visionary Senior Product Designer to join our core product team. You will be responsible for shaping the future of our AI-driven analytics platform, working closely with engineering and product management to deliver seamless user experiences.',
-      salary: 150000,
+      requirements: ['5+ years of experience', 'Strong portfolio', 'Expertise in Figma'],
+      benefits: ['Health Insurance', 'Flexible PTO', 'Stock Options'],
+      salaryMin: 1500,
+      salaryMax: 3000,
+      salaryCurrency: 'USD',
+      salaryType: 'monthly',
       location: 'San Francisco, CA',
-      categoryId: 2,
-      status: 'active',
+      jobType: 'full_time',
+      workMode: 'onsite',
+      experienceLevel: 'senior',
+      categoryId: 'design',
+      companyId: 'demo-company',
+      employerId: 'demo-employer',
+      companyName: 'CloudScale AI',
       createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
     );
     _checkSavedStatus();
   }
 
   void _checkSavedStatus() async {
     final userId = FirebaseAuthService.currentUser?.uid ?? '';
-    final saved = await FirebaseSavedJobService.isJobSaved(_job.id.toString(), userId);
+    if (userId.isEmpty) return;
+    final saved = await FirebaseSavedJobService.isJobSaved(_job.id, userId);
     if (mounted) setState(() => _isSaved = saved);
   }
 
@@ -54,10 +64,9 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     }
 
     final userId = firebaseUser.uid;
-    final success = await FirebaseSavedJobService.toggleSaveJob(_job.id.toString(), userId);
+    final success = await FirebaseSavedJobService.toggleSaveJob(_job.id, userId);
     if (success && mounted) {
       setState(() => _isSaved = !_isSaved);
-      // Show feedback
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(_isSaved ? 'Job saved!' : 'Job removed from saved'),
@@ -65,8 +74,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
         ),
       );
     } else if (mounted) {
-      // If toggle returned false, just update UI
-      final isNowSaved = await FirebaseSavedJobService.isJobSaved(_job.id.toString(), userId);
+      final isNowSaved = await FirebaseSavedJobService.isJobSaved(_job.id, userId);
       if (mounted) {
         setState(() => _isSaved = isNowSaved);
       }
@@ -161,7 +169,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                     style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppTheme.neutralDark, letterSpacing: -1.0)
                   ),
                   const SizedBox(height: 8),
-                  Text('CloudScale AI • ${_job.location}', 
+                  Text('${_job.companyName ?? 'Company'} • ${_job.location}', 
                     style: const TextStyle(color: AppTheme.neutralGray, fontSize: 16, fontWeight: FontWeight.w500)
                   ),
                   const SizedBox(height: 24),
@@ -170,9 +178,9 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                     runSpacing: 12,
                     alignment: WrapAlignment.center,
                     children: [
-                      _buildBadge('FULL-TIME', Icons.access_time_filled_rounded),
-                      _buildBadge('\$${(_job.salary/1000).toStringAsFixed(0)}K - \$${(_job.salary/1000 + 20).toStringAsFixed(0)}K', Icons.payments_rounded),
-                      _buildBadge('REMOTE', Icons.home_work_rounded),
+                      _buildBadge(_job.jobTypeLabel, Icons.access_time_filled_rounded),
+                      _buildBadge(_job.salaryRange, Icons.payments_rounded),
+                      _buildBadge(_job.workModeLabel, Icons.home_work_rounded),
                     ],
                   ),
                 ],
@@ -194,30 +202,14 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                   const SizedBox(height: 32),
                   const Text('Requirements', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.neutralDark, letterSpacing: -0.5)),
                   const SizedBox(height: 16),
-                  _buildListItem('5+ years of experience designing complex SaaS products.'),
-                  _buildListItem('Strong portfolio demonstrating high-fidelity UI and UX research.'),
-                  _buildListItem('Expertise in Figma and maintaining design systems.'),
-                  _buildListItem('Strong communication and collaboration skills.'),
+                  ..._job.requirements.map((req) => _buildListItem(req)),
+                  if (_job.benefits.isNotEmpty) ...[
+                    const SizedBox(height: 32),
+                    const Text('Benefits', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.neutralDark, letterSpacing: -0.5)),
+                    const SizedBox(height: 16),
+                    ..._job.benefits.map((benefit) => _buildListItem(benefit)),
+                  ],
                   const SizedBox(height: 32),
-                  // const Text('Benefits', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.neutralDark, letterSpacing: -0.5)),
-                  // const SizedBox(height: 20),
-                  // GridView.count(
-                  //   shrinkWrap: true,
-                  //   physics: const NeverScrollableScrollPhysics(),
-                  //   crossAxisCount: 2,
-                  //   mainAxisSpacing: 16,
-                  //   crossAxisSpacing: 16,
-                  //   childAspectRatio: 1.3,
-                  //   children: [
-                  //     _buildBenefitItem(Icons.health_and_safety_rounded, 'Health Insurance', 'Full Coverage'),
-                  //     _buildBenefitItem(Icons.timer_rounded, 'Flexible PTO', 'Unlimited'),
-                  //     _buildBenefitItem(Icons.laptop_chromebook_rounded, 'Tech Stipend', '\$2,500/yr'),
-                  //     _buildBenefitItem(Icons.trending_up_rounded, 'Stock Options', 'Pre-IPO'),
-                  //   ],
-                  // ),
-                  const SizedBox(height: 32),
-                  const Text('Location', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.neutralDark, letterSpacing: -0.5)),
-                  const SizedBox(height: 16),
                   Container(
                     height: 180,
                     width: double.infinity,
@@ -301,35 +293,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
           ),
           const SizedBox(width: 16),
           Expanded(child: Text(text, style: const TextStyle(color: AppTheme.neutralGray, fontSize: 15, fontWeight: FontWeight.w500, height: 1.5))),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBenefitItem(IconData icon, String title, String subtitle) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.neutralDark.withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-        border: Border.all(color: AppTheme.borderSubtle.withValues(alpha: 0.5)),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-           Icon(icon, color: AppTheme.primaryBlue, size: 28),
-           const SizedBox(height: 12),
-           Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.neutralDark)),
-           const SizedBox(height: 4),
-           Text(subtitle, style: const TextStyle(fontSize: 11, color: AppTheme.neutralGray, fontWeight: FontWeight.w500)),
         ],
       ),
     );

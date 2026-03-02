@@ -60,16 +60,18 @@ class _JobListingScreenState extends State<JobListingScreen> {
     }
   }
 
-  String _getCompanyName(int companyId) {
+  String _getCompanyName(String companyId) {
     final company = _companies.firstWhere(
       (comp) => comp.id == companyId,
       orElse: () => Company(
-        id: 0,
-        employerId: 0,
+        id: '',
+        employerId: '',
         name: 'Unknown',
         description: '',
         location: '',
         website: '',
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
       ),
     );
     return company.name;
@@ -301,9 +303,16 @@ class _JobListingScreenState extends State<JobListingScreen> {
 
   Widget _buildJobCard(Job job) {
     String title = job.title;
-    String company = _getCompanyName(job.companyId);
+    // Use denormalized companyName from job, fallback to lookup
+    String company = job.companyName ?? _getCompanyName(job.companyId);
     String location = job.location;
-    String salary = '\$${job.salary.toStringAsFixed(0)}';
+    // Format salary range
+    String salary;
+    if (job.salaryMin != null && job.salaryMax != null && job.salaryMin! > 0 && job.salaryMax! > 0) {
+      salary = '\${(job.salaryMin! / 1000).toStringAsFixed(0)}k - \${(job.salaryMax! / 1000).toStringAsFixed(0)}k';
+    } else {
+      salary = 'Negotiable';
+    }
     Color logoColor = AppTheme.primaryBlue;
 
     return Container(

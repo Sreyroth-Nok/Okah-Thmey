@@ -3,7 +3,7 @@ import 'package:okah_thmey/models/job_model.dart';
 import 'package:okah_thmey/models/company_model.dart';
 import 'package:okah_thmey/models/category_model.dart';
 
-/// Firebase Job Service
+/// Firebase Job Service - Production Ready
 /// Handles all job-related operations with Cloud Firestore
 class FirebaseJobService {
   static final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -13,33 +13,41 @@ class FirebaseJobService {
   static final CollectionReference _companiesCollection = _db.collection('companies');
   static final CollectionReference _categoriesCollection = _db.collection('categories');
 
-  /// Get all active jobs
-  static Future<List<Job>> getJobs() async {
+  /// Get all active jobs with pagination
+  static Future<List<Job>> getJobs({
+    int limit = 20,
+    String? lastDocId,
+    String? categoryId,
+    String? workMode,
+    String? jobType,
+  }) async {
     try {
-      // Query without orderBy to avoid needing index
+      // For simple queries, get all and filter locally
+      // This avoids needing composite indexes
       QuerySnapshot snapshot = await _jobsCollection
-          .where('status', isEqualTo: 'active')
+          .limit(limit * 2) // Get more to filter
           .get();
       
-      // Map and sort locally
-      List<Job> jobs = snapshot.docs.map((doc) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Job(
-          id: data['id'] ?? 0,
-          companyId: data['companyId'] ?? 0,
-          title: data['title'] ?? '',
-          description: data['description'] ?? '',
-          salary: (data['salary'] ?? 0).toDouble(),
-          location: data['location'] ?? '',
-          categoryId: data['categoryId'] ?? 0,
-          status: data['status'] ?? 'active',
-          createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        );
-      }).toList();
+      var jobs = snapshot.docs.map((doc) {
+        return Job.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
+      }).where((job) => job.status == 'active').toList();
+
+      // Apply filters locally
+      if (categoryId != null) {
+        jobs = jobs.where((job) => job.categoryId == categoryId).toList();
+      }
+      if (workMode != null) {
+        jobs = jobs.where((job) => job.workMode == workMode).toList();
+      }
+      if (jobType != null) {
+        jobs = jobs.where((job) => job.jobType == jobType).toList();
+      }
       
-      // Sort by createdAt locally (newest first)
+      // Sort by createdAt descending
       jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return jobs;
+      
+      // Apply limit
+      return jobs.take(limit).toList();
     } catch (e) {
       print('Error fetching jobs: $e');
       return [];
@@ -47,57 +55,29 @@ class FirebaseJobService {
   }
 
   /// Get jobs by category
-  static Future<List<Job>> getJobsByCategory(int categoryId) async {
+  static Future<List<Job>> getJobsByCategory(String categoryId) async {
     try {
-      // Query without orderBy to avoid needing index
-      QuerySnapshot snapshot = await _jobsCollection
-          .where('categoryId', isEqualTo: categoryId)
-          .where('status', isEqualTo: 'active')
-          .get();
+      // Get all jobs and filter locally to avoid index requirement
+      QuerySnapshot snapshot = await _jobsCollection.get();
       
-      // Map and sort locally
-      List<Job> jobs = snapshot.docs.map((doc) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Job(
-          id: data['id'] ?? 0,
-          companyId: data['companyId'] ?? 0,
-          title: data['title'] ?? '',
-          description: data['description'] ?? '',
-          salary: (data['salary'] ?? 0).toDouble(),
-          location: data['location'] ?? '',
-          categoryId: data['categoryId'] ?? 0,
-          status: data['status'] ?? 'active',
-          createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        );
-      }).toList();
-      
-      // Sort by createdAt locally
-      jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return jobs;
+      return snapshot.docs
+          .map((doc) => Job.fromFirestore(doc.id, doc.data() as Map<String, dynamic>))
+          .where((job) => job.categoryId == categoryId && job.status == 'active')
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     } catch (e) {
       print('Error fetching jobs by category: $e');
       return [];
     }
   }
 
-  /// Get job by ID
+  /// Get job by ID (Firestore document ID)
   static Future<Job?> getJobById(String jobId) async {
     try {
       DocumentSnapshot doc = await _jobsCollection.doc(jobId).get();
       
       if (doc.exists) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Job(
-          id: data['id'] ?? 0,
-          companyId: data['companyId'] ?? 0,
-          title: data['title'] ?? '',
-          description: data['description'] ?? '',
-          salary: (data['salary'] ?? 0).toDouble(),
-          location: data['location'] ?? '',
-          categoryId: data['categoryId'] ?? 0,
-          status: data['status'] ?? 'active',
-          createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        );
+        return Job.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }
       return null;
     } catch (e) {
@@ -109,73 +89,79 @@ class FirebaseJobService {
   /// Get jobs by employer
   static Future<List<Job>> getJobsByEmployer(String employerId) async {
     try {
-      // Query without orderBy to avoid needing index
-      QuerySnapshot snapshot = await _jobsCollection
-          .where('employerId', isEqualTo: employerId)
-          .get();
+      // Get all and filter locally
+      QuerySnapshot snapshot = await _jobsCollection.get();
       
-      // Sort locally
-      List<Job> jobs = snapshot.docs.map((doc) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Job(
-          id: data['id'] ?? 0,
-          companyId: data['companyId'] ?? 0,
-          title: data['title'] ?? '',
-          description: data['description'] ?? '',
-          salary: (data['salary'] ?? 0).toDouble(),
-          location: data['location'] ?? '',
-          categoryId: data['categoryId'] ?? 0,
-          status: data['status'] ?? 'active',
-          createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        );
-      }).toList();
-      
-      // Sort by createdAt locally
-      jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return jobs;
+      return snapshot.docs
+          .map((doc) => Job.fromFirestore(doc.id, doc.data() as Map<String, dynamic>))
+          .where((job) => job.employerId == employerId)
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     } catch (e) {
       print('Error fetching employer jobs: $e');
       return [];
     }
   }
 
-  /// Create a new job (employer only)
+  /// Create a new job
   static Future<String?> createJob({
     required String employerId,
     required String title,
     required String description,
-    required double salary,
+    required List<String> requirements,
+    required List<String> benefits,
+    required double salaryMin,
+    required double salaryMax,
+    String salaryCurrency = 'USD',
+    String salaryType = 'monthly',
     required String location,
-    required int categoryId,
-    required int companyId,
+    required String jobType,
+    required String workMode,
+    required String experienceLevel,
+    required String categoryId,
+    required String companyId,
     String? companyName,
+    String? companyLogoUrl,
+    int? expiresInDays,
   }) async {
     try {
-      // Save company to companies collection
-      if (companyName != null && companyName.isNotEmpty) {
-        await _companiesCollection.doc(companyId.toString()).set({
-          'id': companyId,
-          'employerId': employerId,
-          'name': companyName,
-          'description': '',
-          'location': location,
-          'website': '',
-          'createdAt': DateTime.now(),
-        });
+      final now = DateTime.now();
+      final expiresAt = expiresInDays != null 
+          ? now.add(Duration(days: expiresInDays))
+          : now.add(const Duration(days: 30));
+
+      // Get company info
+      Company? company;
+      if (companyId.isNotEmpty) {
+        company = await getCompanyById(companyId);
       }
-      
+
       DocumentReference docRef = await _jobsCollection.add({
-        'employerId': employerId,
         'title': title,
         'description': description,
-        'salary': salary,
+        'requirements': requirements,
+        'benefits': benefits,
+        'salary_min': salaryMin,
+        'salary_max': salaryMax,
+        'salary_currency': salaryCurrency,
+        'salary_type': salaryType,
         'location': location,
-        'categoryId': categoryId,
-        'companyId': companyId,
-        'companyName': companyName ?? '',
+        'job_type': jobType,
+        'work_mode': workMode,
+        'experience_level': experienceLevel,
+        'category_id': categoryId,
+        'company_id': companyId,
+        'employer_id': employerId,
         'status': 'active',
-        'createdAt': DateTime.now(),
-        'updatedAt': DateTime.now(),
+        'application_count': 0,
+        'view_count': 0,
+        'is_featured': false,
+        'is_urgent': false,
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+        'expires_at': expiresAt.toIso8601String(),
+        'company_name': companyName ?? company?.name ?? '',
+        'company_logo_url': companyLogoUrl ?? company?.logoUrl ?? '',
       });
       
       return docRef.id;
@@ -190,21 +176,37 @@ class FirebaseJobService {
     required String jobId,
     String? title,
     String? description,
-    double? salary,
+    List<String>? requirements,
+    List<String>? benefits,
+    double? salaryMin,
+    double? salaryMax,
+    String? salaryCurrency,
+    String? salaryType,
     String? location,
-    int? categoryId,
+    String? jobType,
+    String? workMode,
+    String? experienceLevel,
+    String? categoryId,
     String? status,
   }) async {
     try {
       Map<String, dynamic> updates = {
-        'updatedAt': DateTime.now(),
+        'updated_at': DateTime.now().toIso8601String(),
       };
       
       if (title != null) updates['title'] = title;
       if (description != null) updates['description'] = description;
-      if (salary != null) updates['salary'] = salary;
+      if (requirements != null) updates['requirements'] = requirements;
+      if (benefits != null) updates['benefits'] = benefits;
+      if (salaryMin != null) updates['salary_min'] = salaryMin;
+      if (salaryMax != null) updates['salary_max'] = salaryMax;
+      if (salaryCurrency != null) updates['salary_currency'] = salaryCurrency;
+      if (salaryType != null) updates['salary_type'] = salaryType;
       if (location != null) updates['location'] = location;
-      if (categoryId != null) updates['categoryId'] = categoryId;
+      if (jobType != null) updates['job_type'] = jobType;
+      if (workMode != null) updates['work_mode'] = workMode;
+      if (experienceLevel != null) updates['experience_level'] = experienceLevel;
+      if (categoryId != null) updates['category_id'] = categoryId;
       if (status != null) updates['status'] = status;
       
       await _jobsCollection.doc(jobId).update(updates);
@@ -226,39 +228,55 @@ class FirebaseJobService {
     }
   }
 
+  /// Increment job view count
+  static Future<void> incrementViewCount(String jobId) async {
+    try {
+      await _jobsCollection.doc(jobId).update({
+        'view_count': FieldValue.increment(1),
+      });
+    } catch (e) {
+      print('Error incrementing view count: $e');
+    }
+  }
+
+  /// Increment job application count
+  static Future<void> incrementApplicationCount(String jobId) async {
+    try {
+      await _jobsCollection.doc(jobId).update({
+        'application_count': FieldValue.increment(1),
+      });
+    } catch (e) {
+      print('Error incrementing application count: $e');
+    }
+  }
+
   /// Search jobs by title or description
   static Future<List<Job>> searchJobs(String query) async {
     try {
-      // Query without orderBy to avoid needing index
-      QuerySnapshot snapshot = await _jobsCollection
-          .where('status', isEqualTo: 'active')
-          .get();
+      // Get all active jobs and filter locally
+      QuerySnapshot snapshot = await _jobsCollection.get();
       
-      // Map and filter locally
-      List<Job> jobs = snapshot.docs
-          .map((doc) {
-            Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-            return Job(
-              id: data['id'] ?? 0,
-              companyId: data['companyId'] ?? 0,
-              title: data['title'] ?? '',
-              description: data['description'] ?? '',
-              salary: (data['salary'] ?? 0).toDouble(),
-              location: data['location'] ?? '',
-              categoryId: data['categoryId'] ?? 0,
-              status: data['status'] ?? 'active',
-              createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-            );
-          })
-          .where((job) => 
-              job.title.toLowerCase().contains(query.toLowerCase()) ||
-              job.description.toLowerCase().contains(query.toLowerCase()) ||
-              job.location.toLowerCase().contains(query.toLowerCase())
-          )
-          .toList();
+      final jobs = snapshot.docs
+          .map((doc) => Job.fromFirestore(doc.id, doc.data() as Map<String, dynamic>))
+          .where((job) => job.status == 'active')
+          .where((job) {
+        final titleLower = job.title.toLowerCase();
+        final descLower = job.description.toLowerCase();
+        final queryLower = query.toLowerCase();
+        return titleLower.contains(queryLower) || 
+               descLower.contains(queryLower) ||
+               job.location.toLowerCase().contains(queryLower);
+      }).toList();
       
-      // Sort by createdAt locally
-      jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      // Sort by relevance (title matches first)
+      jobs.sort((a, b) {
+        final aTitle = a.title.toLowerCase().contains(query.toLowerCase());
+        final bTitle = b.title.toLowerCase().contains(query.toLowerCase());
+        if (aTitle && !bTitle) return -1;
+        if (!aTitle && bTitle) return 1;
+        return b.createdAt.compareTo(a.createdAt);
+      });
+      
       return jobs;
     } catch (e) {
       print('Error searching jobs: $e');
@@ -274,15 +292,7 @@ class FirebaseJobService {
       QuerySnapshot snapshot = await _companiesCollection.get();
       
       return snapshot.docs.map((doc) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Company(
-          id: data['id'] ?? 0,
-          employerId: data['employerId'] ?? '',
-          name: data['name'] ?? '',
-          description: data['description'] ?? '',
-          location: data['location'] ?? '',
-          website: data['website'] ?? '',
-        );
+        return Company.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }).toList();
     } catch (e) {
       print('Error fetching companies: $e');
@@ -296,15 +306,7 @@ class FirebaseJobService {
       DocumentSnapshot doc = await _companiesCollection.doc(companyId).get();
       
       if (doc.exists) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Company(
-          id: data['id'] ?? 0,
-          employerId: data['employerId'] ?? '',
-          name: data['name'] ?? '',
-          description: data['description'] ?? '',
-          location: data['location'] ?? '',
-          website: data['website'] ?? '',
-        );
+        return Company.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }
       return null;
     } catch (e) {
@@ -313,19 +315,106 @@ class FirebaseJobService {
     }
   }
 
+  /// Get companies by employer
+  static Future<List<Company>> getCompaniesByEmployer(String employerId) async {
+    try {
+      QuerySnapshot snapshot = await _companiesCollection
+          .where('employer_id', isEqualTo: employerId)
+          .get();
+      
+      return snapshot.docs.map((doc) {
+        return Company.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
+      }).toList();
+    } catch (e) {
+      print('Error fetching employer companies: $e');
+      return [];
+    }
+  }
+
+  /// Create a company
+  static Future<String?> createCompany({
+    required String employerId,
+    required String name,
+    String description = '',
+    String industry = '',
+    String companySize = '',
+    String location = '',
+    String website = '',
+    String? logoUrl,
+    String? coverImageUrl,
+    int? foundedYear,
+  }) async {
+    try {
+      final now = DateTime.now();
+      
+      DocumentReference docRef = await _companiesCollection.add({
+        'name': name,
+        'description': description,
+        'industry': industry,
+        'company_size': companySize,
+        'location': location,
+        'website': website,
+        'logo_url': logoUrl ?? '',
+        'cover_image_url': coverImageUrl ?? '',
+        'employer_id': employerId,
+        'founded_year': foundedYear,
+        'is_verified': false,
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+      
+      return docRef.id;
+    } catch (e) {
+      print('Error creating company: $e');
+      return null;
+    }
+  }
+
+  /// Update a company
+  static Future<bool> updateCompany({
+    required String companyId,
+    String? name,
+    String? description,
+    String? industry,
+    String? companySize,
+    String? location,
+    String? website,
+    String? logoUrl,
+    String? coverImageUrl,
+  }) async {
+    try {
+      Map<String, dynamic> updates = {
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      
+      if (name != null) updates['name'] = name;
+      if (description != null) updates['description'] = description;
+      if (industry != null) updates['industry'] = industry;
+      if (companySize != null) updates['company_size'] = companySize;
+      if (location != null) updates['location'] = location;
+      if (website != null) updates['website'] = website;
+      if (logoUrl != null) updates['logo_url'] = logoUrl;
+      if (coverImageUrl != null) updates['cover_image_url'] = coverImageUrl;
+      
+      await _companiesCollection.doc(companyId).update(updates);
+      return true;
+    } catch (e) {
+      print('Error updating company: $e');
+      return false;
+    }
+  }
+
   // ==================== Categories ====================
 
   /// Get all categories
   static Future<List<Category>> getCategories() async {
     try {
-      QuerySnapshot snapshot = await _categoriesCollection.get();
+      QuerySnapshot snapshot = await _categoriesCollection
+          .orderBy('sort_order')
+          .get();
       
       return snapshot.docs.map((doc) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Category(
-          id: data['id'] ?? 0,
-          name: data['name'] ?? '',
-        );
+        return Category.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }).toList();
     } catch (e) {
       print('Error fetching categories: $e');
@@ -334,24 +423,55 @@ class FirebaseJobService {
   }
 
   /// Get category by ID
-  static Future<Category?> getCategoryById(int categoryId) async {
+  static Future<Category?> getCategoryById(String categoryId) async {
     try {
-      QuerySnapshot snapshot = await _categoriesCollection
-          .where('id', isEqualTo: categoryId)
-          .limit(1)
-          .get();
+      DocumentSnapshot doc = await _categoriesCollection.doc(categoryId).get();
       
-      if (snapshot.docs.isNotEmpty) {
-        Map<String, dynamic> data = snapshot.docs.first.data() as Map<String, dynamic>;
-        return Category(
-          id: data['id'] ?? 0,
-          name: data['name'] ?? '',
-        );
+      if (doc.exists) {
+        return Category.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }
       return null;
     } catch (e) {
       print('Error fetching category: $e');
       return null;
+    }
+  }
+
+  /// Get featured/urgent jobs
+  static Future<List<Job>> getFeaturedJobs({int limit = 5}) async {
+    try {
+      // Get all and filter locally
+      QuerySnapshot snapshot = await _jobsCollection.get();
+      
+      return snapshot.docs
+          .map((doc) => Job.fromFirestore(doc.id, doc.data() as Map<String, dynamic>))
+          .where((job) => job.status == 'active' && job.isFeatured)
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt))
+        ..take(limit);
+    } catch (e) {
+      print('Error fetching featured jobs: $e');
+      return [];
+    }
+  }
+
+  /// Get recent jobs
+  static Future<List<Job>> getRecentJobs({int limit = 10}) async {
+    try {
+      QuerySnapshot snapshot = await _jobsCollection.get();
+      
+      final jobs = snapshot.docs
+          .map((doc) => Job.fromFirestore(doc.id, doc.data() as Map<String, dynamic>))
+          .where((job) => job.status == 'active')
+          .toList();
+      
+      // Sort by createdAt descending
+      jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      
+      return jobs.take(limit).toList();
+    } catch (e) {
+      print('Error fetching recent jobs: $e');
+      return [];
     }
   }
 }

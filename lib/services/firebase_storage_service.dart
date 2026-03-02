@@ -1,5 +1,6 @@
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
+import 'dart:typed_data';
 
 /// Firebase Storage Service
 /// Handles file uploads for resumes and profile images
@@ -11,9 +12,9 @@ class FirebaseStorageService {
   static const String _profilesPath = 'profiles';
   static const String _companiesPath = 'companies';
 
-  /// Upload a resume file
+  /// Upload a resume file (mobile/desktop)
   /// Returns the download URL or null if failed
-  static Future<String?> uploadResume(File file, String userId) async {
+  static Future<String> uploadResume(File file, String userId) async {
     try {
       // Create unique filename
       String fileName = '${userId}_${DateTime.now().millisecondsSinceEpoch}.pdf';
@@ -38,7 +39,38 @@ class FirebaseStorageService {
       return await snapshot.ref.getDownloadURL();
     } catch (e) {
       print('Error uploading resume: $e');
-      return null;
+      rethrow;
+    }
+  }
+
+  /// Upload a resume file from bytes (web)
+  /// Returns the download URL or null if failed
+  static Future<String> uploadResumeBytes(Uint8List bytes, String fileName, String userId) async {
+    try {
+      // Create unique filename
+      String uniqueFileName = '${userId}_${DateTime.now().millisecondsSinceEpoch}_$fileName';
+      
+      // Upload to Firebase Storage
+      UploadTask task = _storage
+          .ref()
+          .child(_resumesPath)
+          .child(uniqueFileName)
+          .putData(
+            bytes,
+            SettableMetadata(
+              contentType: 'application/pdf',
+              customMetadata: {'userId': userId},
+            ),
+          );
+      
+      // Wait for upload to complete
+      TaskSnapshot snapshot = await task;
+      
+      // Get download URL
+      return await snapshot.ref.getDownloadURL();
+    } catch (e) {
+      print('Error uploading resume bytes: $e');
+      rethrow;
     }
   }
 

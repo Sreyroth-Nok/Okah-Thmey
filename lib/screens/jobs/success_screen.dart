@@ -12,10 +12,15 @@ class SuccessScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppTheme.backgroundWhite,
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: MediaQuery.of(context).size.height - MediaQuery.of(context).padding.top - MediaQuery.of(context).padding.bottom - 48
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
               const Spacer(flex: 2),
               // Success Icon
               Center(
@@ -122,7 +127,8 @@ class SuccessScreen extends StatelessWidget {
                   ],
                 ),
               const SizedBox(height: 20),
-            ],
+              ],
+            ),
           ),
         ),
       ),

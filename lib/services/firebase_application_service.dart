@@ -12,27 +12,14 @@ class FirebaseApplicationService {
   /// Get all applications for a user
   static Future<List<Application>> getUserApplications(String userId) async {
     try {
-      // Query without orderBy to avoid needing index
       QuerySnapshot snapshot = await _applicationsCollection
-          .where('userId', isEqualTo: userId)
+          .where('user_id', isEqualTo: userId)
+          .orderBy('applied_at', descending: true)
           .get();
       
-      // Map and sort locally
-      List<Application> applications = snapshot.docs.map((doc) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Application(
-          id: data['id'] ?? 0,
-          jobId: data['jobId'] ?? 0,
-          userId: data['userId'] ?? '',
-          resumeId: data['resumeId'] ?? '',
-          status: data['status'] ?? 'pending',
-          appliedAt: (data['appliedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        );
+      return snapshot.docs.map((doc) {
+        return Application.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }).toList();
-      
-      // Sort by appliedAt locally (newest first)
-      applications.sort((a, b) => b.appliedAt.compareTo(a.appliedAt));
-      return applications;
     } catch (e) {
       print('Error fetching applications: $e');
       return [];
@@ -42,29 +29,33 @@ class FirebaseApplicationService {
   /// Get all applicants for a job
   static Future<List<Application>> getJobApplicants(String jobId) async {
     try {
-      // Query without orderBy to avoid needing index
       QuerySnapshot snapshot = await _applicationsCollection
-          .where('jobId', isEqualTo: jobId)
+          .where('job_id', isEqualTo: jobId)
+          .orderBy('applied_at', descending: true)
           .get();
       
-      // Map and sort locally
-      List<Application> applications = snapshot.docs.map((doc) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Application(
-          id: data['id'] ?? 0,
-          jobId: data['jobId'] ?? 0,
-          userId: data['userId'] ?? '',
-          resumeId: data['resumeId'] ?? '',
-          status: data['status'] ?? 'pending',
-          appliedAt: (data['appliedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        );
+      return snapshot.docs.map((doc) {
+        return Application.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }).toList();
-      
-      // Sort by appliedAt locally (newest first)
-      applications.sort((a, b) => b.appliedAt.compareTo(a.appliedAt));
-      return applications;
     } catch (e) {
       print('Error fetching job applicants: $e');
+      return [];
+    }
+  }
+
+  /// Get all applications for employer
+  static Future<List<Application>> getEmployerApplications(String employerId) async {
+    try {
+      QuerySnapshot snapshot = await _applicationsCollection
+          .where('employer_id', isEqualTo: employerId)
+          .orderBy('applied_at', descending: true)
+          .get();
+      
+      return snapshot.docs.map((doc) {
+        return Application.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
+      }).toList();
+    } catch (e) {
+      print('Error fetching employer applications: $e');
       return [];
     }
   }
@@ -72,34 +63,45 @@ class FirebaseApplicationService {
   /// Apply for a job
   static Future<String?> applyForJob({
     required String jobId,
+    required String jobTitle,
+    required String companyName,
+    required String employerId,
     required String userId,
-    required String resumeId,
+    required String userName,
+    required String userEmail,
+    required String userPhone,
+    required String resumeUrl,
     String? coverLetter,
   }) async {
     try {
       // Check if already applied
       QuerySnapshot existing = await _applicationsCollection
-          .where('jobId', isEqualTo: jobId)
-          .where('userId', isEqualTo: userId)
+          .where('job_id', isEqualTo: jobId)
+          .where('user_id', isEqualTo: userId)
           .get();
       
       if (existing.docs.isNotEmpty) {
         return null; // Already applied
       }
+
+      final now = DateTime.now();
       
       // Create new application
       DocumentReference docRef = await _applicationsCollection.add({
-        'jobId': jobId,
-        'userId': userId,
-        'resumeId': resumeId,
-        'coverLetter': coverLetter ?? '',
+        'job_id': jobId,
+        'job_title': jobTitle,
+        'company_name': companyName,
+        'user_id': userId,
+        'user_name': userName,
+        'user_email': userEmail,
+        'user_phone': userPhone,
+        'resume_url': resumeUrl,
+        'cover_letter': coverLetter ?? '',
         'status': 'pending',
-        'appliedAt': DateTime.now(),
-        'updatedAt': DateTime.now(),
+        'employer_id': employerId,
+        'applied_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
       });
-      
-      // Update application with its ID
-      await docRef.update({'id': docRef.id});
       
       return docRef.id;
     } catch (e) {
@@ -112,8 +114,8 @@ class FirebaseApplicationService {
   static Future<bool> hasApplied(String jobId, String userId) async {
     try {
       QuerySnapshot snapshot = await _applicationsCollection
-          .where('jobId', isEqualTo: jobId)
-          .where('userId', isEqualTo: userId)
+          .where('job_id', isEqualTo: jobId)
+          .where('user_id', isEqualTo: userId)
           .get();
       
       return snapshot.docs.isNotEmpty;
@@ -127,12 +129,19 @@ class FirebaseApplicationService {
   static Future<bool> updateApplicationStatus({
     required String applicationId,
     required String status,
+    String? notes,
+    DateTime? interviewDate,
   }) async {
     try {
-      await _applicationsCollection.doc(applicationId).update({
+      Map<String, dynamic> updates = {
         'status': status,
-        'updatedAt': DateTime.now(),
-      });
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      
+      if (notes != null) updates['notes'] = notes;
+      if (interviewDate != null) updates['interview_date'] = interviewDate.toIso8601String();
+      
+      await _applicationsCollection.doc(applicationId).update(updates);
       return true;
     } catch (e) {
       print('Error updating application status: $e');
@@ -143,7 +152,10 @@ class FirebaseApplicationService {
   /// Withdraw application (for job seekers)
   static Future<bool> withdrawApplication(String applicationId) async {
     try {
-      await _applicationsCollection.doc(applicationId).delete();
+      await _applicationsCollection.doc(applicationId).update({
+        'status': 'withdrawn',
+        'updated_at': DateTime.now().toIso8601String(),
+      });
       return true;
     } catch (e) {
       print('Error withdrawing application: $e');
@@ -157,15 +169,7 @@ class FirebaseApplicationService {
       DocumentSnapshot doc = await _applicationsCollection.doc(applicationId).get();
       
       if (doc.exists) {
-        Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-        return Application(
-          id: data['id'] ?? 0,
-          jobId: data['jobId'] ?? 0,
-          userId: data['userId'] ?? '',
-          resumeId: data['resumeId'] ?? '',
-          status: data['status'] ?? 'pending',
-          appliedAt: (data['appliedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-        );
+        return Application.fromFirestore(doc.id, doc.data() as Map<String, dynamic>);
       }
       return null;
     } catch (e) {
@@ -174,18 +178,21 @@ class FirebaseApplicationService {
     }
   }
 
-  /// Get count of applications by status
+  /// Get application count by status
   static Future<Map<String, int>> getApplicationStats(String userId) async {
     try {
       QuerySnapshot allSnap = await _applicationsCollection
-          .where('userId', isEqualTo: userId)
+          .where('user_id', isEqualTo: userId)
           .get();
       
       Map<String, int> stats = {
         'total': allSnap.size,
         'pending': 0,
-        'accepted': 0,
+        'reviewing': 0,
+        'shortlisted': 0,
+        'interview': 0,
         'rejected': 0,
+        'withdrawn': 0,
       };
       
       for (var doc in allSnap.docs) {
@@ -196,7 +203,7 @@ class FirebaseApplicationService {
       return stats;
     } catch (e) {
       print('Error getting stats: $e');
-      return {'total': 0, 'pending': 0, 'accepted': 0, 'rejected': 0};
+      return {'total': 0, 'pending': 0, 'reviewing': 0, 'shortlisted': 0, 'interview': 0, 'rejected': 0, 'withdrawn': 0};
     }
   }
 }
